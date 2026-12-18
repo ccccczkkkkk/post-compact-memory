@@ -1,0 +1,12 @@
+{
+  "post-compact-dialogue": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/post_compact_dialogue.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "post-compact-memory",
+  "displayName": "Post-Compact Memory",
+  "description": "Automatically recovers the last 2 pure-dialogue turns after context compaction via PreInvocation hook and maintains a clean dialogue backup.",
+  "version": "1.0.0",
+  "repository": "https://github.com/ccccczkkkkk/post-compact-memory",
+  "suggestedPrompts": [
+    "Show the latest pure-dialogue backup for this conversation",
+    "Check whether post-compact memory recovery is active",
+    "Search our pure-dialogue backup for earlier environment decisions"
+  ]
+}
