@@ -4,7 +4,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "python3 ./hooks/post_compact_dialogue.py",
+        "command": "node ./hooks/post_compact_dialogue.mjs",
         "timeout": 10
       }
     ]

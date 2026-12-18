@@ -4,10 +4,10 @@
 
 ## 核心特性
 
-- **零依赖、低延迟**：纯 Python 3 标准库实现（单次执行 ~30ms），未发生新压缩时直接返回 `{}` 放行，0 额外 token 开销。
-- **施工中途压缩也能触发**：基于 `PreInvocation` Hook（每次模型推理前触发），并通过 `$PLUGIN_DATA/post_compact_state.json` 按会话与 `CHECKPOINT` 步号幂等去重，同一压缩点只注入一次。
-- **高信噪比纯对话抽取**：自动剔除工具调用 JSON、文件/命令返回、模型内部思考、代码块与外层 XML 标签，仅保留原始用户问题与助手可见回复。
-- **全量纯对话离线备份**：每次压缩时自动导出完整纯对话至 `<artifactDir>/dialogue_backup.md`；若当前工作区存在 `docs/` 目录，同步写入 `docs/dialogue_backup_<会话ID前8位>.md`（按会话独立累加，不覆盖旧会话）。
+- **零依赖、跨平台一致**：Hook 与侧边栏面板均采用纯 Node.js ESM（零第三方依赖），macOS / Linux / Windows 统一调用 `node`，彻底避免 `python` 与 `python3` 命令差异。
+- **施工中途压缩也能触发**：基于 `PreInvocation` Hook（每次模型推理前触发），并通过 `$PLUGIN_DATA/post_compact_state.json` 按会话与 `CHECKPOINT` 步号幂等去重，未发生新压缩时直接返回 `{}` 放行（0 额外 token）。
+- **实时侧边栏面板（Sidecar UI）**：可在 Antigravity 右上角 `... → Plugins → Post-Compact Memory` 打开实时面板，查看当前会话纯对话轮次、估算 token、历史 `CHECKPOINT` 注入状态、最近 2 轮恢复预览与一键手动导出备份。
+- **高信噪比纯对话抽取与离线备份**：自动剔除工具调用、文件返回、思考与外层 XML 标签，每次压缩导出全量纯对话到 `<artifactDir>/dialogue_backup.md`（若工作区有 `docs/` 目录则同步写入 `docs/dialogue_backup_<会话ID前8位>.md`）。
 
 ## 一键安装
 
@@ -22,7 +22,6 @@ git clone https://github.com/ccccczkkkkk/post-compact-memory.git ~/.gemini/confi
 ```powershell
 git clone https://github.com/ccccczkkkkk/post-compact-memory.git "$env:USERPROFILE\.gemini\config\plugins\post-compact-memory"
 ```
-> Windows 提示：如果系统 `PATH` 中只有 `python` 而没有 `python3`，请将插件根目录 `hooks.json` 中的 `python3` 改为 `python`。
 
 ### 方式 2：使用 `agy` CLI 安装
 
@@ -31,7 +30,7 @@ git clone https://github.com/ccccczkkkkk/post-compact-memory.git
 agy plugin install ./post-compact-memory
 ```
 
-安装完成后，如桌面端 Plugins 列表未立即刷新，重启一次 Antigravity 即可在 **Plugins** 页面中自由启用、停用或卸载。
+安装完成后重启一次 Antigravity，即可在右上角 **`... → Plugins → Post-Compact Memory`** 打开实时侧边栏，也可在 Plugins 管理页自由启用、停用或卸载。
 
 ## 目录结构
 

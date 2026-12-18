@@ -1,0 +1,18 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "restart_policy": "always",
+  "display_name": "Post-Compact Memory",
+  "description": "Live compaction checkpoints, pure-dialogue recovery preview, and backup status for the open conversation.",
+  "has_web_ui": true,
+  "ui_config": {
+    "display_name": "Post-Compact Memory",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "Post-Compact Memory"
+      }
+    ]
+  }
+}

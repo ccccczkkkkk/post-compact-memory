@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Post-Compact Memory</title>
+<script src="/preload.js"></script>
+<style>
+  :root {
+    --fg: var(--foreground, #e3e3e3);
+    --dim: var(--muted-foreground, #9aa0a6);
+    --line: var(--border, rgba(127, 127, 127, .25));
+    --ok: #81c995;
+    --accent: #60a5fa;
+    --warn: #f9ab00;
+    --card: color-mix(in srgb, var(--fg) 4%, transparent);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    color: var(--fg);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--dim) 30%, transparent);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+  main { padding: 12px 14px 18px; }
+  .dim { color: var(--dim); }
+  .num { font-variant-numeric: tabular-nums; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .title-wrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
+  .live { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
+  .live.on { background: var(--ok); }
+  .actions { display: flex; gap: 6px; }
+  button {
+    font: inherit; font-size: 11.5px; color: var(--dim); cursor: pointer; white-space: nowrap;
+    background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px;
+  }
+  button:hover { color: var(--fg); border-color: var(--dim); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .stat .k { font-size: 11px; color: var(--dim); }
+  .stat .v { font-size: 18px; font-weight: 600; margin-top: 2px; }
+  section { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+  h2 {
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+    color: var(--dim); margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .badge {
+    font-size: 10.5px; border-radius: 999px; padding: 1px 7px; white-space: nowrap;
+    border: 1px solid var(--line); color: var(--dim);
+  }
+  .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+  .badge.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+  .cp-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; font-size: 12px; }
+  .turn-card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 10px; margin-bottom: 8px;
+  }
+  .turn-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); margin-bottom: 4px; }
+  .turn-role { font-weight: 600; font-size: 11px; color: var(--accent); margin-top: 4px; }
+  .turn-role.asst { color: var(--ok); }
+  .turn-body { font-size: 12px; white-space: pre-wrap; word-break: break-word; margin: 2px 0 0; }
+  .file-row { font-size: 11.5px; padding: 3px 0; display: flex; justify-content: space-between; gap: 8px; }
+  .file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+  .empty { margin: 40px 8px; text-align: center; color: var(--dim); }
+  details summary { cursor: pointer; font-size: 12px; color: var(--dim); margin-bottom: 6px; }
+  details summary:hover { color: var(--fg); }
+</style>
+</head>
+<body>
+<main id="main"><p class="empty">Loading…</p></main>
+<script>
+(() => {
+  const POLL_MS = 3000;
+  const params = new URLSearchParams(location.search);
+  const conversationId = (window.sidecar && window.sidecar.conversationId) || params.get('conversationId') || '';
+  const workspace = (window.sidecar && window.sidecar.workspace) || params.get('workspace') || '';
+  const main = document.getElementById('main');
+  let timer = null;
+  let lastKey = '';
+
+  const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const fmtBytes = (b) => b >= 1024 ? `${(b / 1024).toFixed(1)} KB` : `${b} B`;
+
+  async function exportNow() {
+    const q = new URLSearchParams({ conversationId, workspace });
+    await fetch(`/api/export?${q}`, { method: 'POST' });
+    lastKey = '';
+    await refresh();
+  }
+
+  function render(d) {
+    if (!d || d.error === 'no-conversation') {
+      main.innerHTML = '<p class="empty">打开一个对话后即可查看压缩恢复与纯对话备份状态。</p>';
+      return;
+    }
+    if (d.error === 'no-transcript') {
+      main.innerHTML = `<p class="empty">当前会话尚未生成对话日志（${esc(d.conversationId.slice(0, 8))}）。</p>`;
+      return;
+    }
+    if (d.error) {
+      main.innerHTML = `<p class="empty">加载失败：${esc(d.message || d.error)}</p>`;
+      return;
+    }
+
+    const cpHtml = d.checkpoints.length
+      ? d.checkpoints.slice().reverse().map((c) => `
+          <div class="cp-row">
+            <span class="num">CHECKPOINT #${c.stepIndex} <span class="dim">${esc((c.createdAt || '').replace('T', ' ').replace('Z', ''))}</span></span>
+            <span class="badge ${c.recovered ? 'ok' : ''}">${c.recovered ? '已恢复注入' : '待触发'}</span>
+          </div>`).join('')
+      : '<div class="dim" style="font-size:12px;">本会话尚未触发上下文压缩（CHECKPOINT）。</div>';
+
+    const previewTitle = d.previewMode === 'last_checkpoint' ? '最近一次压缩恢复内容' : '下次压缩将恢复的最近 2 轮预览';
+    const previewHtml = d.previewTurns.length
+      ? d.previewTurns.map((t) => `
+          <div class="turn-card">
+            <div class="turn-head"><span>${esc(t.label)}</span><span class="num">step ${t.stepIndex}</span></div>
+            <div class="turn-role">User</div>
+            <div class="turn-body">${esc(t.user)}</div>
+            ${t.assistant ? `<div class="turn-role asst">Assistant</div><div class="turn-body">${esc(t.assistant)}</div>` : ''}
+          </div>`).join('')
+      : '<div class="dim" style="font-size:12px;">暂无纯对话记录。</div>';
+
+    const recentHtml = d.recentTurns.map((t) => `
+      <div class="turn-card">
+        <div class="turn-head"><span>Turn ${t.turnNum}</span><span class="num">step ${t.stepIndex}</span></div>
+        <div class="turn-role">User</div>
+        <div class="turn-body">${esc(t.user)}</div>
+        ${t.assistant ? `<div class="turn-role asst">Assistant</div><div class="turn-body">${esc(t.assistant)}</div>` : ''}
+      </div>`).join('');
+
+    const bArt = d.backups.artifact;
+    const bDocs = d.backups.docs;
+
+    main.innerHTML = `
+      <div class="top">
+        <div class="title-wrap">
+          <span class="live on"></span>
+          <span>Session <strong class="num">${esc(d.shortId)}</strong></span>
+        </div>
+        <div class="actions">
+          <button id="btnExport" title="立即导出全量纯对话备份">导出备份</button>
+          <button id="btnRefresh">刷新</button>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="k">纯对话轮次</div><div class="v num">${d.totalPureTurns}</div></div>
+        <div class="stat"><div class="k">约纯对话 Token</div><div class="v num">${(d.approxPureTokens / 1000).toFixed(1)}k</div></div>
+        <div class="stat"><div class="k">压缩次数</div><div class="v num">${d.checkpoints.length}</div></div>
+      </div>
+
+      <section>
+        <h2><span>压缩记录 (CHECKPOINT)</span><span class="badge accent">已注入 ${d.injectedCount} 次</span></h2>
+        ${cpHtml}
+      </section>
+
+      <section>
+        <h2><span>${previewTitle}</span></h2>
+        ${previewHtml}
+      </section>
+
+      <section>
+        <h2><span>离线备份文件</span></h2>
+        <div class="file-row">
+          <span class="dim">Artifact</span>
+          <span class="file-path">${bArt.exists ? `${fmtBytes(bArt.sizeBytes)} · dialogue_backup.md` : '未生成（压缩时自动导出或点上方导出）'}</span>
+        </div>
+        ${bDocs.path ? `<div class="file-row">
+          <span class="dim">docs/</span>
+          <span class="file-path">${bDocs.exists ? `${fmtBytes(bDocs.sizeBytes)} · dialogue_backup_${esc(d.shortId)}.md` : '未生成'}</span>
+        </div>` : ''}
+      </section>
+
+      <section>
+        <details>
+          <summary>最近纯对话浏览（共 ${d.totalPureTurns} 轮，显示最新 ${d.recentTurns.length} 轮）</summary>
+          ${recentHtml}
+        </details>
+      </section>
+    `;
+
+    document.getElementById('btnRefresh')?.addEventListener('click', () => { lastKey = ''; refresh(); });
+    document.getElementById('btnExport')?.addEventListener('click', exportNow);
+  }
+
+  async function refresh() {
+    try {
+      const q = new URLSearchParams({ conversationId, workspace });
+      const res = await fetch(`/api/status?${q}`);
+      const data = await res.json();
+      const key = JSON.stringify([data.totalSteps, data.injectedCount, data.backups?.artifact?.sizeBytes, data.backups?.docs?.sizeBytes]);
+      if (key !== lastKey) {
+        lastKey = key;
+        render(data);
+      }
+    } catch (e) {
+      main.innerHTML = `<p class="empty">连接侧边栏服务失败：${esc(e.message)}</p>`;
+    }
+  }
+
+  refresh();
+  timer = setInterval(refresh, POLL_MS);
+  window.addEventListener('beforeunload', () => clearInterval(timer));
+})();
+</script>
+</body>
+</html>
